@@ -364,7 +364,7 @@ function recordView(){
   '<label for="fAmt">Amount</label><input id="fAmt" class="amount" inputmode="decimal" placeholder="0.00" value="'+esc(form.amount)+'"><div class="err" id="eAmt"></div>' +
   '<label>Remarks</label><div class="seg" id="fRem"><button type="button" data-v="Cash" class="'+(form.remarks==='Cash'?'on':'')+'">Cash</button><button type="button" data-v="Bank Transfer" class="'+(form.remarks==='Bank Transfer'?'on':'')+'">Bank Transfer</button></div>' +
   '<button class="btn primary" id="saveBtn">Save</button>' +
-  '<p class="small muted" style="margin:10px 0 0">Not on the list? <a href="#" onclick="go(\'more\');return false">Add a new member</a></p></div>' +
+  '<p class="small muted" style="margin:10px 0 0">Not on the list? <a href="#" onclick="addMemberPopup();return false">Add a new member</a></p></div>' +
   (recent.length ? '<div class="card"><h3>Latest entries</h3><div class="list">' + recent.map(rowItem).join('') + '</div></div>' : '');
 }
 function rowItem(c){
@@ -458,6 +458,33 @@ function moreView(){
   (isAdmin() ? '<button class="btn" style="width:100%;margin-top:10px" onclick="backupNow()">Back up to Google Drive now</button>' : '') + '</div>';
 }
 
+function addMemberPopup(){
+  const d=document.createElement('div'); d.className='modal';
+  d.innerHTML='<div class="box" role="dialog" aria-label="Add a new member"><h3 style="margin:0 0 4px">Add a new member</h3>' +
+    '<p class="small muted" style="margin:0 0 10px">Use the same style as the list, like Dela Cruz, Juan or Santos Family.</p>' +
+    '<label for="pmName" style="margin-top:0">Name</label><input id="pmName" autocomplete="off" placeholder="Last name, First name">' +
+    '<div class="err" id="pmErr"></div>' +
+    '<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" data-a="0">Cancel</button><button class="btn" data-a="1" style="background:var(--accent);color:#fff;border-color:transparent">Add member</button></div></div>';
+  document.body.appendChild(d);
+  const inp=d.querySelector('#pmName'), err=d.querySelector('#pmErr');
+  inp.focus();
+  const close=()=>d.remove();
+  const ok=()=>{
+    const name=inp.value.trim().replace(/\s+/g,' ');
+    if(!name){ err.textContent='Type the name first.'; inp.focus(); return; }
+    const found=members().find(m=>m.toLowerCase()===name.toLowerCase());
+    if(found){ err.textContent=found+' is already on the list.'; return; }
+    S.pending.push({ type:'member', id:uid(), name:name }); save();
+    form.name=name; close();
+    toast(name+' added'+(online()?'':'. It will sync when you are online.'));
+    render(); sync();
+  };
+  d.querySelector('[data-a="0"]').onclick=close;
+  d.querySelector('[data-a="1"]').onclick=ok;
+  d.onclick=e=>{ if(e.target===d) close(); };
+  inp.oninput=()=>{ err.textContent=''; };
+  inp.onkeydown=e=>{ if(e.key==='Enter') ok(); if(e.key==='Escape') close(); };
+}
 function addMember(){
   const i=document.getElementById('newMem'); const name=i.value.trim().replace(/\s+/g,' ');
   if(!name){ setErr('eMem','Type the name first.'); return; }

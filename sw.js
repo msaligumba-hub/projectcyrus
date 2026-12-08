@@ -1,6 +1,6 @@
 // Keeps the app working with no internet. Change VERSION when you update index.html.
-const VERSION = 'bfund-v5';
-const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './bg.jpg'];
+const VERSION = 'bfund-v6';
+const FILES = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './bg.jpg', './favicon.svg', './favicon-32.png', './apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION).map(k => caches.delete(k)))));

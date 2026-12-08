@@ -138,6 +138,28 @@ a{color:var(--accent-ink)}
   .rp td{padding:2.5px 4px}
   .rp-sign{margin-top:30px}
 }
+.qprev{overflow:hidden;margin:0 0 16px;border:1px solid var(--line);background:#fff}
+.qscale{transform-origin:0 0;width:max-content}
+.qsheet{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;background:#fff;color:#111;font:9.5px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;box-sizing:border-box}
+.q{padding:.28in .3in .24in;display:flex;flex-direction:column;overflow:hidden;border-color:#999;border-style:dashed;border-width:0}
+.q:nth-child(1){border-right-width:1px;border-bottom-width:1px}.q:nth-child(2){border-bottom-width:1px}.q:nth-child(3){border-right-width:1px}
+.q-head{text-align:center;border-bottom:1.5px solid #111;padding-bottom:5px;margin-bottom:7px}
+.q-fund{font:700 12.5px/1.15 Georgia,"Times New Roman",serif;text-transform:uppercase;letter-spacing:.3px}
+.q-title{font-size:9.5px;font-weight:600;margin-top:2px}
+.q-sub{font-size:8px;color:#555}
+.q-name{font:700 12px/1.2 Georgia,"Times New Roman",serif;margin:0 0 5px}
+.q-total{display:flex;justify-content:space-between;align-items:center;border:1.2px solid #111;padding:4px 8px;margin-bottom:7px;font-size:10px}
+.q-total b{font-size:12px}
+.q-t{width:100%;border-collapse:collapse;font-size:9px}
+.q-t th{border-bottom:1px solid #111;text-align:left;padding:2px 3px;font-size:8px;font-weight:700;color:#111}
+.q-t td{border-bottom:.5px solid #ddd;padding:2px 3px;white-space:nowrap;color:#111}
+.q-t .r{text-align:right}
+.q-earlier td{color:#555;font-style:italic}
+.q-none{color:#777;font-style:italic;padding:6px 0}
+.q-foot{margin-top:auto;padding-top:14px}
+.q-sign{border-top:1px solid #111;width:60%;padding-top:2px;font-size:8px;text-align:center}
+.q-printed{font-size:7px;color:#777;margin-top:5px}
+@media print{ #printArea .qsheet{break-after:avoid} }
 .modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:30;padding:20px}
 .modal .box{background:var(--card);border-radius:14px;padding:18px;max-width:400px;width:100%}
 .modal p{margin:0 0 6px;white-space:pre-line}
@@ -527,36 +549,99 @@ async function signOut(){
 }
 
 /* ---------- print reports ---------- */
-let pr = { mode:'all', name:'', year:'all', details:false };
-function openPrint(mode, name){ pr.mode = mode; if (name) pr.name = name; view='print'; memberView=null; render(); window.scrollTo(0,0); }
+let pr = { mode:'all', name:'', year:'all', details:false, q:['','','',''], paper:'letter' };
+try { const sv = JSON.parse(localStorage.getItem('bfund_print')||'{}'); if (sv.paper) pr.paper = sv.paper; } catch(e){}
+const PAPERS = {
+  letter:{ label:'Short bond (8.5 × 11 in)', w:'8.5in', h:'11in', rows:15 },
+  legal: { label:'Long bond (8.5 × 13 in)',  w:'8.5in', h:'13in', rows:21 },
+  a4:    { label:'A4 (210 × 297 mm)',        w:'210mm', h:'297mm', rows:16 }
+};
+function openPrint(mode, name){
+  pr.mode = mode; if (name) pr.name = name;
+  if (mode==='quarter' && name && pr.q.indexOf(name)<0) { const k=pr.q.indexOf(''); pr.q[k<0?0:k]=name; }
+  view='print'; memberView=null; render(); window.scrollTo(0,0);
+}
 function printView(){
   const ms = members(), ys = years();
   if (!pr.name || ms.indexOf(pr.name) < 0) pr.name = ms[0] || '';
+  pr.q = pr.q.map(n=>ms.indexOf(n)<0 ? '' : n);
+  const modeBtn = (v,l)=>'<button type="button" data-v="'+v+'" class="'+(pr.mode===v?'on':'')+'">'+l+'</button>';
+  let opts = '';
+  if (pr.mode==='one') opts = '<label for="pName">Member</label><select id="pName">'+ms.map(m=>'<option'+(m===pr.name?' selected':'')+'>'+esc(m)+'</option>').join('')+'</select>';
+  else if (pr.mode==='all') opts = '<label class="chk"><input type="checkbox" id="pDet"'+(pr.details?' checked':'')+'> Add each member\'s own page after the summary</label>';
+  else opts = '<p class="small muted" style="margin:12px 0 0">One bond paper, cut into 4. Pick up to 4 members.</p>' +
+    [0,1,2,3].map(k=>'<label for="pq'+k+'">'+['Top left','Top right','Bottom left','Bottom right'][k]+'</label><select id="pq'+k+'" data-k="'+k+'"><option value="">— Leave blank —</option>'+ms.map(m=>'<option'+(m===pr.q[k]?' selected':'')+'>'+esc(m)+'</option>').join('')+'</select>').join('') +
+    '<label for="pPaper">Paper size</label><select id="pPaper">'+Object.keys(PAPERS).map(k=>'<option value="'+k+'"'+(pr.paper===k?' selected':'')+'>'+PAPERS[k].label+'</option>').join('')+'</select>';
+  const preview = pr.mode==='quarter'
+    ? '<div class="qprev" id="qprev"><div class="qscale" id="qscale">'+reportHTML()+'</div></div>'
+    : '<div class="paper-wrap"><div class="paper">'+reportHTML()+'</div></div>';
   return '<div class="card"><button class="btn small" onclick="go(\'more\')">‹ Back</button><h2 style="margin-top:14px">Print report</h2>' +
-    '<label>What to print</label><div class="seg" id="pMode"><button type="button" data-v="all" class="'+(pr.mode==='all'?'on':'')+'">All members</button><button type="button" data-v="one" class="'+(pr.mode==='one'?'on':'')+'">One member</button></div>' +
-    (pr.mode==='one'
-      ? '<label for="pName">Member</label><select id="pName">'+ms.map(m=>'<option'+(m===pr.name?' selected':'')+'>'+esc(m)+'</option>').join('')+'</select>'
-      : '<label class="chk"><input type="checkbox" id="pDet"'+(pr.details?' checked':'')+'> Add each member\'s own page after the summary</label>') +
+    '<label>What to print</label><div class="seg" id="pMode">'+modeBtn('all','All members')+modeBtn('one','One member')+modeBtn('quarter','¼ sheet')+'</div>' +
+    opts +
     '<label for="pYear">Year</label><select id="pYear"><option value="all">All years</option>'+ys.map(y=>'<option value="'+y+'"'+(String(pr.year)===String(y)?' selected':'')+'>'+y+'</option>').join('')+'</select>' +
-    '<button class="btn primary" id="printBtn">Print</button>' +
-    '<p class="small muted" style="margin:10px 0 0">To keep a copy or send it, choose Save as PDF on the print screen.</p></div>' +
-    '<div class="small muted" style="margin:0 2px 8px">Preview</div><div class="paper-wrap"><div class="paper">'+reportHTML()+'</div></div>';
+    '<div class="err" id="pErr"></div><button class="btn primary" id="printBtn">Print</button>' +
+    '<p class="small muted" style="margin:10px 0 0">'+(pr.mode==='quarter'?'On the print screen, set the paper to the same size, scale to 100% (or Actual size), and turn off headers and footers.':'To keep a copy or send it, choose Save as PDF on the print screen.')+'</p></div>' +
+    '<div class="small muted" style="margin:0 2px 8px">Preview</div>' + preview;
 }
 function bindPrint(){
   document.querySelectorAll('#pMode button').forEach(b=>b.onclick=()=>{ pr.mode=b.dataset.v; render(); });
   const n=document.getElementById('pName'); if(n) n.onchange=()=>{ pr.name=n.value; render(); };
   const d=document.getElementById('pDet'); if(d) d.onchange=()=>{ pr.details=d.checked; render(); };
+  document.querySelectorAll('select[data-k]').forEach(sel=>sel.onchange=()=>{ pr.q[+sel.dataset.k]=sel.value; render(); });
+  const pp=document.getElementById('pPaper'); if(pp) pp.onchange=()=>{ pr.paper=pp.value; try{ localStorage.setItem('bfund_print', JSON.stringify({paper:pr.paper})); }catch(e){} render(); };
   const y=document.getElementById('pYear'); y.onchange=()=>{ pr.year=y.value; render(); };
   document.getElementById('printBtn').onclick=doPrint;
+  fitQuarterPreview();
 }
+function fitQuarterPreview(){
+  const w=document.getElementById('qprev'), sc=document.getElementById('qscale'); if(!w||!sc) return;
+  const sheet=sc.firstElementChild; if(!sheet) return;
+  const f = Math.min(1, w.clientWidth / sheet.offsetWidth);
+  sc.style.transform='scale('+f+')'; w.style.height=(sheet.offsetHeight*f)+'px';
+}
+window.addEventListener('resize', ()=>{ if(view==='print') fitQuarterPreview(); });
 function doPrint(){
+  if (pr.mode==='quarter' && !pr.q.some(Boolean)) { setErr('pErr','Pick at least one member.'); return; }
   const area = document.getElementById('printArea');
   area.innerHTML = reportHTML();
+  let ps = document.getElementById('pageStyle');
+  if (!ps) { ps=document.createElement('style'); ps.id='pageStyle'; document.head.appendChild(ps); }
+  const P = PAPERS[pr.paper] || PAPERS.letter;
+  ps.textContent = pr.mode==='quarter' ? '@media print{@page{size:'+P.w+' '+P.h+';margin:0}}' : '';
   const st = settings();
   const old = document.title;
-  document.title = st.fundName + ' - ' + (pr.mode==='one' ? pr.name : 'Summary') + ' - ' + today();
+  document.title = st.fundName + ' - ' + (pr.mode==='one' ? pr.name : pr.mode==='quarter' ? 'Quarter sheets' : 'Summary') + ' - ' + today();
   try { window.print(); } catch(e) { toast('Printing is not available here. Open the app from its own link to print.'); }
   setTimeout(()=>{ document.title = old; }, 1000);
+}
+
+/* ¼-sheet statement: one bond paper split into 4 */
+function quarterCard(name, maxRows){
+  if (!name) return '<div class="q q-empty"></div>';
+  const st = settings();
+  const rows = collections().filter(c=>c.name===name && inPeriod(c)).sort((a,b)=>a.date.localeCompare(b.date) || String(a.receipt||'z').localeCompare(String(b.receipt||'z')));
+  const total = rows.reduce((s,c)=>s+c.amount,0);
+  let shown = rows, earlier = null;
+  if (rows.length > maxRows) {
+    const cut = rows.length - (maxRows - 1);
+    const old = rows.slice(0, cut);
+    earlier = { n: old.length, amt: old.reduce((s,c)=>s+c.amount,0), to: old[old.length-1].date };
+    shown = rows.slice(cut);
+  }
+  return '<div class="q"><div class="q-head"><div class="q-fund">'+esc(st.fundName)+'</div><div class="q-title">Statement of Contributions</div><div class="q-sub">'+(pr.year==='all'?'All years':'Year '+esc(pr.year))+' · as of '+esc(rpLongDate())+'</div></div>' +
+    '<div class="q-name">'+esc(name.toUpperCase())+'</div>' +
+    '<div class="q-total"><span>Total'+(pr.year==='all'?'':' '+esc(pr.year))+'</span><b>₱'+money(total)+'</b></div>' +
+    (rows.length
+      ? '<table class="q-t"><thead><tr><th>Date</th><th>Receipt</th><th>Remarks</th><th class="r">Amount</th></tr></thead><tbody>' +
+        (earlier ? '<tr class="q-earlier"><td colspan="3">'+earlier.n+' earlier collection'+(earlier.n>1?'s':'')+' (to '+showDate(earlier.to)+')</td><td class="r">'+money(earlier.amt)+'</td></tr>' : '') +
+        shown.map(c=>'<tr><td>'+showDate(c.date)+'</td><td>'+(c.receipt?esc(c.receipt):'*')+'</td><td>'+(c.remarks==='Bank Transfer'?'Bank':'Cash')+'</td><td class="r">'+money(c.amount)+'</td></tr>').join('') +
+        '</tbody></table>'
+      : '<div class="q-none">No collections recorded'+(pr.year==='all'?'':' in '+esc(pr.year))+'.</div>') +
+    '<div class="q-foot"><div class="q-sign">Received by</div><div class="q-printed">Printed '+esc(new Date().toLocaleDateString('en-PH',{year:'numeric',month:'short',day:'numeric'}))+(S.user?' · '+esc(S.user.name):'')+'</div></div></div>';
+}
+function quarterSheet(){
+  const P = PAPERS[pr.paper] || PAPERS.letter;
+  return '<div class="qsheet" style="width:'+P.w+';height:'+P.h+'">' + pr.q.map(n=>quarterCard(n, P.rows)).join('') + '</div>';
 }
 
 function rpLongDate(d){ return (d||new Date()).toLocaleDateString('en-PH',{year:'numeric',month:'long',day:'numeric'}); }
@@ -614,6 +699,7 @@ function summaryPage(){
 
 function reportHTML(){
   let h = '<div class="rp">';
+  if (pr.mode==='quarter') return quarterSheet();
   if (pr.mode==='one') h += memberPage(pr.name || members()[0]);
   else {
     h += summaryPage();

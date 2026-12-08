@@ -148,26 +148,29 @@ a{color:var(--accent-ink)}
 <div id="printArea"></div>
 <script>
 /* ================== CONFIG ==================
- * Paste your Google Apps Script web app URL between the quotes.
- * Leave it empty to try the app in DEMO mode (saves on this device only).
+ * Optional: paste your Google Apps Script web app URL here so nobody has to type it.
+ * If left empty, the app asks for it once on each phone (or open the app with ?connect=URL).
  */
-const API_URL = '';
+const BUILT_IN_URL = '';
 /* ============================================ */
 
-const DEMO = !API_URL;
 const LS = 'bfund_v1';
-const START_MEMBERS = ['Sample, Member One','Sample, Member Two','Sample, Member Three','Sample Family']; // demo only — real names live in your Google Sheet
 const FIRST_YEAR = 2025;
+const URL_RE = /^https:\/\/script\.google(usercontent)?\.com\/.+\/exec$/;
 
 let S = load();
 S.pending = S.pending || [];
+delete S.demoNext;
+if (S.code === 'demo' || (S.user && S.user.name === 'Demo user')) { S = { theme: S.theme, pending: [] }; }
+try {
+  const q = new URLSearchParams(location.search).get('connect');
+  if (q && URL_RE.test(q.trim())) { S.api = q.trim(); history.replaceState(null, '', location.pathname + location.hash); }
+} catch(e) {}
+function apiUrl(){ return BUILT_IN_URL || S.api || ''; }
 let view = 'record', memberView = null, syncing = false;
 let form = { date: today(), name: '', amount: '', remarks: 'Cash' };
 
-if (DEMO && !S.data) {
-  S.data = { members: START_MEMBERS.slice(), collections: [], settings: { fundName: 'Building Fund', target: 20000000 } };
-  S.demoNext = 1; save();
-}
+
 
 /* ---------- theme ---------- */
 const darkMQ = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -192,7 +195,7 @@ function today(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMon
 function showDate(s){ const p=String(s).split('-'); return p.length===3 ? (+p[1])+'/'+(+p[2])+'/'+p[0] : s; }
 function uid(){ return (crypto.randomUUID ? crypto.randomUUID() : 'id-'+Date.now().toString(36)+Math.random().toString(36).slice(2)); }
 function isAdmin(){ return S.user && S.user.role === 'Admin'; }
-function online(){ return DEMO || navigator.onLine; }
+function online(){ return navigator.onLine; }
 let tt; function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('show'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('show'), 3200); }
 function ask(msg, opts){
   opts = opts || {};
@@ -232,8 +235,7 @@ function settings(){ return (S.data && S.data.settings) || { fundName:'Building 
 
 /* ---------- talking to Google ---------- */
 async function api(action, extra, code){
-  if (DEMO) return demoApi(action, extra || {});
-  const res = await fetch(API_URL, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+  const res = await fetch(apiUrl(), { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
     body: JSON.stringify(Object.assign({ action:action, code: code || S.code }, extra || {})) });
   return res.json();
 }
@@ -256,35 +258,12 @@ async function sync(manual){
       let dups = 0;
       S.pending = S.pending.map(o=>{ const r=by[o.id]; if(!r) return o; if(r.ok){ if(r.note) dups++; return null; } return Object.assign({}, o, {error:r.error}); }).filter(Boolean);
       if (dups) toast(dups + ' entr' + (dups>1?'ies look':'y looks') + ' like a duplicate. Check the More tab.');
-      else if (!DEMO && (manual || ops.length)) toast('Synced to Google');
+      else if (manual || ops.length) toast('Synced to Google');
     }
     S.data = res.data; S.lastSync = Date.now(); save();
   } catch(e) {
     if (manual) toast("Couldn't reach Google. Will try again.");
   } finally { syncing = false; status(); render(); }
-}
-
-/* ---------- demo "server" (only when API_URL is empty) ---------- */
-function demoApi(action, x){
-  const d = S.data;
-  if (action==='login' || action==='getAll') return { ok:true, user:{name:'Demo user', role:'Admin'}, data:d };
-  if (action==='sync'){
-    const results=[]; const seen={};
-    d.collections.forEach(c=>{ if(c.status!=='Void'){ const k=keyOf(c.name,c.date,c.amount); if(!seen[k]) seen[k]=c.receipt; } });
-    x.ops.forEach(o=>{
-      if(o.type==='member'){ if(!d.members.some(m=>m.toLowerCase()===o.name.toLowerCase())) d.members.push(o.name); results.push({id:o.id, ok:true}); return; }
-      if(d.collections.some(c=>c.id===o.id)){ results.push({id:o.id, ok:true, already:true}); return; }
-      const receipt = String(S.demoNext++).padStart(4,'0'); const k=keyOf(o.name,o.date,o.amount);
-      const note = seen[k] ? 'Possible duplicate of #'+seen[k] : ''; if(!seen[k]) seen[k]=receipt;
-      d.collections.push({ id:o.id, receipt:receipt, date:o.date, name:o.name, amount:o.amount, remarks:o.remarks, by:o.by, at:o.createdAt, status:'Active', note:note });
-      results.push({id:o.id, ok:true, receipt:receipt, note:note});
-    });
-    return { ok:true, results:results, data:d };
-  }
-  if (action==='void'){ const c=d.collections.find(c=>c.id===x.id); if(!c) return {ok:false,error:'Not found'}; c.status='Void'; c.note=(c.note?c.note+'; ':'')+'Voided'+(x.reason?': '+x.reason:''); return {ok:true,data:d}; }
-  if (action==='settings'){ if(x.target!==undefined) d.settings.target=+x.target; if(x.fundName!==undefined) d.settings.fundName=x.fundName; return {ok:true,data:d}; }
-  if (action==='backupNow') return { ok:false, error:'Drive backup works once the app is connected to Google.' };
-  return { ok:false, error:'Unknown' };
 }
 
 /* ---------- screens ---------- */
@@ -310,7 +289,7 @@ function render(){
   else body = moreView();
   app.innerHTML =
     '<header><div class="in"><h1>'+esc(st.fundName)+'</h1><button class="pill" id="pill" onclick="sync(true)"></button><button class="themeBtn" onclick="toggleTheme()" aria-label="Switch to '+(resolvedTheme()==='dark'?'light':'dark')+' theme">'+(resolvedTheme()==='dark'?ICON.sun:ICON.moon)+'</button></div></header>' +
-    '<div class="wrap">' + (DEMO ? '<div class="banner">Demo mode. Entries are saved on this device only until the app is connected to Google.</div>' : '') + body + '</div>' +
+    '<div class="wrap">' + body + '</div>' +
     '<nav><div class="in">' + ['record','members','summary','more'].map(v=>
       '<button class="'+(view===v||(view==='print'&&v==='more')?'on':'')+'" onclick="go(\''+v+'\')">'+ICON[v]+({record:'Record',members:'Members',summary:'Summary',more:'More'}[v])+'</button>').join('') +
     '</div></nav>';
@@ -326,7 +305,6 @@ function status(){
   const n = S.pending.length;
   p.className = 'pill';
   if (syncing) p.textContent = 'Syncing…';
-  else if (DEMO) p.textContent = n ? n+' waiting' : 'Demo';
   else if (!navigator.onLine) { p.classList.add('off'); p.textContent = 'Offline' + (n ? ' · '+n+' waiting' : ''); }
   else if (n) { p.classList.add('wait'); p.textContent = n+' waiting · tap to sync'; }
   else p.textContent = S.lastSync ? 'Synced ' + new Date(S.lastSync).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}) : 'Tap to sync';
@@ -340,24 +318,36 @@ function progressCard(){
 }
 
 function loginView(){
+  const needUrl = !apiUrl() || showUrl;
   return '<div class="loginPage"><div class="login">' +
-    '<h2>'+esc(settings().fundName)+'</h2><p class="sub">Enter the access code the admin gave you.</p>' +
+    '<h2>'+esc(settings().fundName)+'</h2><p class="sub">'+(needUrl ? 'Connect this phone to the Google Sheet, then sign in.' : 'Enter the access code the admin gave you.')+'</p>' +
+    (needUrl && !BUILT_IN_URL ? '<label for="gurl">Google Sheet link (web app URL)</label><input id="gurl" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="'+esc(S.api||'')+'" style="font-size:14px">' : '') +
     '<label for="code">Access code</label><input id="code" autocomplete="off" autocapitalize="characters" placeholder="ABC234" style="text-transform:uppercase;letter-spacing:2px;text-align:center;font-size:20px">' +
-    '<div class="err" id="loginErr"></div><button class="btn primary" id="loginBtn">Sign in</button>' +
-    (DEMO ? '<p class="sub" style="margin-top:12px">Demo mode: any code works.</p>' : '') + '</div></div>';
+    '<div class="err" id="loginErr"></div><button class="btn primary" id="loginBtn">'+(needUrl?'Connect and sign in':'Sign in')+'</button>' +
+    (!needUrl && !BUILT_IN_URL ? '<p class="sub" style="margin-top:12px"><a href="#" style="color:#fff" onclick="showUrl=true;render();return false">Change Google Sheet link</a></p>' : '') +
+    '</div></div>';
 }
+let showUrl = false;
 function bindLogin(){
-  const b=document.getElementById('loginBtn'), i=document.getElementById('code'), e=document.getElementById('loginErr');
+  const b=document.getElementById('loginBtn'), i=document.getElementById('code'), e=document.getElementById('loginErr'), u=document.getElementById('gurl');
   const go2 = async ()=>{
-    const code=i.value.trim().toUpperCase(); e.textContent='';
+    e.textContent='';
+    if (u) {
+      const url = u.value.trim();
+      if (!url) { e.textContent='Paste the Google Sheet link (it ends with /exec).'; return; }
+      if (!URL_RE.test(url)) { e.textContent='That link doesn\'t look right. It should start with https://script.google.com/macros/s/ and end with /exec.'; return; }
+      S.api = url;
+    }
+    const code=i.value.trim().toUpperCase();
     if(!code){ e.textContent='Enter your access code.'; return; }
-    if(!online()){ e.textContent='Connect to the internet to sign in the first time.'; return; }
-    b.textContent='Checking…';
+    if(!navigator.onLine){ e.textContent='Connect to the internet to sign in the first time.'; return; }
+    b.textContent='Checking…'; b.disabled=true;
     try{
       const r = await api('login', {}, code);
-      if(!r.ok){ e.textContent = r.auth===false ? 'That code is not recognized.' : (r.error||'Sign-in failed.'); b.textContent='Sign in'; return; }
-      S.code=code; S.user=r.user; save(); render(); sync();
-    }catch(err){ e.textContent="Couldn't reach Google. Check the internet and try again."; b.textContent='Sign in'; }
+      if(!r.ok){ e.textContent = r.auth===false ? 'That access code is not recognized.' : (r.error||'Sign-in failed.'); return; }
+      S.code=code; S.user=r.user; showUrl=false; save(); render(); sync(true);
+    }catch(err){ e.textContent = u ? "Couldn't reach the Google Sheet. Check the link, and that the script is deployed with access set to Anyone." : "Couldn't reach Google. Check the internet and try again."; }
+    finally{ if(document.body.contains(b)){ b.disabled=false; b.textContent = u ? 'Connect and sign in' : 'Sign in'; } }
   };
   b.onclick=go2; i.onkeydown=ev=>{ if(ev.key==='Enter') go2(); }; i.oninput=()=>{e.textContent='';};
 }
@@ -504,7 +494,7 @@ function downloadCSV(){
 
 async function signOut(){
   if(S.pending.length && !(await ask(S.pending.length+' entries are still waiting to sync. If you sign out they will be lost.\n\nSign out anyway?', {ok:'Sign out', danger:true}))) return;
-  S.code=null; S.user=null; S.pending=[]; if(!DEMO) S.data=null; save(); view='record'; render();
+  S.code=null; S.user=null; S.pending=[]; S.data=null; save(); view='record'; render();
 }
 
 /* ---------- print reports ---------- */

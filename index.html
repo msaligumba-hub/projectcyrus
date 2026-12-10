@@ -443,7 +443,34 @@ function memberDetail(name){
       rows.map(c=>'<tr><td>'+showDate(c.date)+'</td><td class="r">'+money(c.amount)+'</td><td>'+esc(c.remarks)+'</td><td>'+(c.pending?'<span class="tag">'+(c.error?'Problem':'Waiting')+'</span>':'#'+esc(c.receipt)+(c.note&&/duplicate/i.test(c.note)?' <span class="tag dup">Check</span>':''))+'</td>' +
         (isAdmin() ? '<td class="r">'+(c.pending?'':'<button class="btn small danger" onclick="voidEntry(\''+esc(jsq(c.id))+'\')">Void</button>')+'</td>' : '') + '</tr>').join('') +
       '</table></div>' : '<p class="muted">No collections yet.</p>') +
-    (voided.length ? '<p class="small muted" style="margin-top:14px">'+voided.length+' voided entr'+(voided.length>1?'ies':'y')+' not counted.</p>' : '') + '</div>';
+    (voided.length ? '<p class="small muted" style="margin-top:14px">'+voided.length+' voided entr'+(voided.length>1?'ies':'y')+' not counted.</p>' : '') +
+    (isAdmin() ? '<div style="border-top:1px solid var(--line);margin-top:18px;padding-top:14px"><button class="btn danger" style="width:100%" onclick="deleteMember(\''+esc(jsq(name))+'\')">Delete member</button></div>' : '') + '</div>';
+}
+
+async function deleteMember(name){
+  if(!isAdmin()) return;
+  const onServer = (S.data && S.data.members || []).indexOf(name) >= 0;
+  const waiting = S.pending.filter(o=>o.type==='collection' && o.name===name);
+  if (!onServer) {
+    if(!(await ask('Delete '+name+'?\nThey were added on this phone and haven\'t synced yet.'+(waiting.length?' Their '+waiting.length+' waiting collection'+(waiting.length>1?'s':'')+' will be removed too.':''), {ok:'Delete', danger:true}))) return;
+    S.pending = S.pending.filter(o=>!((o.type==='member' && o.name===name) || (o.type==='collection' && o.name===name)));
+    save(); memberView=null; toast(name+' deleted'); render(); return;
+  }
+  if (waiting.length) { toast('Sync first: '+name+' has '+waiting.length+' collection'+(waiting.length>1?'s':'')+' waiting on this phone.'); sync(true); return; }
+  if (!online()) { toast('Connect to the internet to delete a member.'); return; }
+  const rows = collections().filter(c=>c.name===name);
+  const total = rows.reduce((s,c)=>s+c.amount,0);
+  const msg = 'Delete '+name+'?\n\n' + (rows.length
+    ? 'They have '+rows.length+' collection'+(rows.length>1?'s':'')+' totaling '+peso(total)+'. These will be voided: kept in the Google Sheet log for the record, but no longer counted in any total.\n\n'
+    : 'They have no collections.\n\n') + 'Their name, their own tab and their row on the Summary will be removed. This can\'t be undone from the app.';
+  if(!(await ask(msg, {ok:'Delete member', danger:true}))) return;
+  try{
+    const r = await api('deleteMember', {name:name});
+    if(!r.ok){ toast(r.error==='Unknown action' ? 'The Google script needs updating before members can be deleted.' : (r.error||'Could not delete')); return; }
+    S.data = r.data; save(); memberView=null;
+    toast(name+' deleted'+(r.voided?' · '+r.voided+' collection'+(r.voided>1?'s':'')+' voided':''));
+    render();
+  } catch(e){ toast("Couldn't reach Google."); }
 }
 
 async function voidEntry(id){
